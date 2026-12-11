@@ -4,6 +4,7 @@ export const modelOptions = {
   svm: { name: 'Linear SVM', id: 'boom-pap-svm-v1' },
   rbf: { name: 'RBF SVM', id: 'boom-pap-rbf-v1' },
 };
+export const starterModelOption = { name: 'Starter Random Forest', id: 'boom-pap-rf-starter-v1' };
 
 export type ModelArchitecture = keyof typeof modelOptions;
 export const modelArchitectures = Object.keys(modelOptions) as ModelArchitecture[];

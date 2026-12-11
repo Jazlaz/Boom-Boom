@@ -416,7 +416,7 @@ export function setupRhythm(options: RhythmOptions) {
     } catch (error) {
       if (firstMatch) options.keepAudio(audio);
       console.error('Could not match the recorded rhythm', error);
-      setStatus('Could not classify the take. Train the models again, then select a model to retry.', 'error');
+      setStatus('Could not classify the take. Try recording another rhythm.', 'error');
     } finally {
       matching = false;
       options.onBusyChange(false);

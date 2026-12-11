@@ -9,6 +9,7 @@ export interface VoiceTake {
 const extractors = new Map<number, typeof Meyda>();
 const mfccCount = 13;
 const regions = 3;
+export const speechFeatureCount = regions * (mfccCount - 1);
 
 export function speechFeatures({ samples, sampleRate }: VoiceTake): number[] {
   let extractor = extractors.get(sampleRate);

@@ -2,11 +2,12 @@ import { normalizeVolume } from './audio-normalization';
 import { drumLanes, type DrumLane } from './drums';
 import type { Dataset, DatasetEntry, WordLabel } from './dataset';
 import { Microphone, microphoneError } from './microphone';
-import { modelOptions, savedModel, saveModel, type ModelArchitecture } from './model-options';
+import { modelOptions, savedModel, saveModel, starterModelOption, type ModelArchitecture } from './model-options';
 import { reviewedWord, setupModelValidation, type ValidationState } from './model-validation';
 import { setupRangeDial } from './range-dial';
 import { isTrainingReview, recordingGroup, trainingExampleKey } from './review-split';
 import type { VoiceTake } from './speech-features';
+import type { StarterModel } from './starter-model';
 import { decodeArchiveWav } from './wav';
 import { WordDetector } from './word-detector';
 import { WordModel, type TrainingTake } from './word-model';
@@ -63,6 +64,7 @@ export function setupTeach(
   const model = new WordModel();
   const validation = setupModelValidation(dataset, model, review.showValidation);
   let architecture = savedModel();
+  let starter: StarterModel | undefined;
   let modelState: ModelState = 'untrained';
   let modelGeneration = 0;
   let loadingExamples = true;
@@ -176,6 +178,12 @@ export function setupTeach(
   }
 
   function showReadyModel(): void {
+    if (starter) {
+      const instruction = canTrain() ? 'Select Train models to use your own examples.' :
+        `Teach ${minimumTakes} examples of each word to train your own model.`;
+      setStatus(`Starter Random Forest ready. ${instruction}`, 'complete', modelStatus);
+      return;
+    }
     const name = modelOptions[architecture].name;
     const update = newExamples ? ' Select Update models to use the changed examples.' : '';
     const storage = modelsSaved ? '' : ' The browser could not save the trained models.';
@@ -183,7 +191,7 @@ export function setupTeach(
   }
 
   function invalidateModel(): void {
-    if (modelState !== 'ready') return;
+    if (modelState !== 'ready' || starter) return;
     modelState = 'stale';
     clearValidation();
     setStatus('Your words or takes changed. Train again when your takes are ready.', 'idle', modelStatus);
@@ -216,12 +224,12 @@ export function setupTeach(
     }
 
     const testing = active?.kind === 'test';
-    modelSelect.disabled = locked;
+    modelSelect.disabled = locked || Boolean(starter);
     papDial.setLocked(locked || modelState !== 'ready' || architecture !== 'rf');
-    trainButton.disabled = locked || (modelState === 'ready' && !newExamples) || !canTrain();
+    trainButton.disabled = locked || (modelState === 'ready' && !starter && !newExamples) || !canTrain();
     if (modelState === 'restoring') trainButton.textContent = 'Loading models…';
     else if (modelState === 'training') trainButton.textContent = 'Training…';
-    else trainButton.textContent = modelState === 'ready' || modelState === 'stale' ? 'Update models' : 'Train models';
+    else trainButton.textContent = (modelState === 'ready' && !starter) || modelState === 'stale' ? 'Update models' : 'Train models';
     testButton.disabled = !testing && (locked || modelState !== 'ready');
     testButton.textContent = testing ? 'Stop test' : modelState === 'matching' ? 'Matching…' : 'Test a word';
     testButton.classList.toggle('is-recording', testing);
@@ -347,6 +355,12 @@ export function setupTeach(
   }
 
   function setReadyModel(takes: TrainingTake[], saved: boolean, changed: boolean, restored = false): void {
+    if (starter) {
+      starter = undefined;
+      architecture = savedModel();
+      modelSelect.value = architecture;
+      modelSelect.querySelector<HTMLOptionElement>('option[value="rf"]')!.text = modelOptions.rf.name;
+    }
     const ids = new Set(takes.map(({ id }) => id));
     const fittedEntries = dataset.entries.filter(({ metadata }) => ids.has(metadata.id));
     const reviewedCount = fittedEntries.filter(({ metadata }) => isTrainingReview(metadata)).length;
@@ -369,7 +383,7 @@ export function setupTeach(
     } else validation.setModels(groups);
   }
 
-  async function restoreSavedModels(): Promise<void> {
+  async function restoreSavedModels(): Promise<boolean> {
     modelState = 'restoring';
     updateControls();
     setStatus(`Loading saved ${modelOptions[architecture].name}…`, 'idle', modelStatus);
@@ -381,12 +395,12 @@ export function setupTeach(
         const savedKeys = new Set(result.exampleKeys);
         const fitted = takes.filter((take) => savedKeys.has(trainingExampleKey(take)));
         setReadyModel(fitted, true, fitted.length !== takes.length || signature !== reviewedSignature, true);
-        return;
+        return true;
       }
       if (result.state === 'stale') {
         modelState = 'stale';
         setStatus('Training examples changed. Select Update models when you’re ready.', 'idle', modelStatus);
-        return;
+        return false;
       }
       modelState = 'untrained';
       if (result.state === 'unavailable') {
@@ -401,11 +415,36 @@ export function setupTeach(
     } finally {
       updateControls();
     }
+    return false;
+  }
+
+  async function startWithStarter(): Promise<void> {
+    const previousState = modelState;
+    const previousMessage = modelStatus.textContent ?? '';
+    modelState = 'restoring';
+    updateControls();
+    setStatus('Loading the starter Random Forest…', 'idle', modelStatus);
+    try {
+      const { loadStarterModel } = await import('./starter-model');
+      starter = await loadStarterModel();
+      architecture = 'rf';
+      modelSelect.value = architecture;
+      modelSelect.querySelector<HTMLOptionElement>('option[value="rf"]')!.text = starterModelOption.name;
+      modelState = 'ready';
+      showReadyModel();
+    } catch (error) {
+      console.error('Could not load the starter Random Forest', error);
+      modelState = previousState;
+      setStatus(`Could not load the starter Random Forest. ${previousMessage}`, 'error', modelStatus);
+    } finally {
+      updateControls();
+    }
   }
 
   async function trainModel(): Promise<void> {
-    if (loadingExamples || active || rhythmBusy || modelBusy() || !canTrain() || (modelState === 'ready' && !newExamples)) return;
-    const wasReady = modelState === 'ready';
+    if (loadingExamples || active || rhythmBusy || modelBusy() || !canTrain() ||
+        (modelState === 'ready' && !starter && !newExamples)) return;
+    const wasReady = modelState === 'ready' && !starter;
     modelState = 'training';
     updateControls();
     try {
@@ -423,9 +462,10 @@ export function setupTeach(
       setReadyModel(takes, saved, signature !== reviewedSignature);
     } catch (error) {
       console.error('Could not train the word model', error);
-      modelState = 'untrained';
+      modelState = starter ? 'ready' : 'untrained';
       clearValidation();
-      setStatus('Could not train the Python models. Check your connection and try again.', 'error', modelStatus);
+      setStatus(starter ? 'Training failed. You can still record with the starter model.' :
+        'Could not train the Python models. Check your connection and try again.', 'error', modelStatus);
     } finally {
       updateControls();
     }
@@ -445,8 +485,13 @@ export function setupTeach(
     }));
     loadingExamples = false;
     updateControls();
-    if (canTrain()) await restoreSavedModels();
-    else setStatus(`Record at least ${minimumTakes} examples of both words to train the model.`, 'idle', modelStatus);
+    if (canTrain() && await restoreSavedModels()) return;
+    if (!canTrain()) setStatus(`Record at least ${minimumTakes} examples of both words to train the model.`, 'idle', modelStatus);
+    await startWithStarter();
+  }
+
+  async function matchWords(takes: VoiceTake[]) {
+    return starter ? starter.match(takes) : model.match(takes, architecture);
   }
 
   function configuredLabels(): WordLabel[] {
@@ -463,16 +508,17 @@ export function setupTeach(
     modelState = 'matching';
     endSession('Matching your word…');
     try {
-      const [match] = await model.match([take], architecture);
+      const [match] = await matchWords([take]);
       const prediction = wordPrediction(match, architecture, papThreshold());
-      dataset.update(archived, { prediction, model: modelOptions[architecture].id });
+      dataset.update(archived, { prediction, model: (starter ? starterModelOption : modelOptions[architecture]).id });
       modelState = 'ready';
       showTestMatch(prediction);
     } catch (error) {
       console.error('Could not match the test take', error);
-      modelState = 'untrained';
+      modelState = starter ? 'ready' : 'untrained';
       clearValidation();
-      setStatus('Could not match the word. Train the model again and retry the test.', 'error', modelStatus);
+      setStatus(starter ? 'Could not match the word. Try another test.' :
+        'Could not match the word. Train the model again and retry the test.', 'error', modelStatus);
     }
     lastTest = archived;
     review.showTest(archived);
@@ -491,15 +537,16 @@ export function setupTeach(
 
   async function matchRhythm(takes: VoiceTake[]) {
     try {
-      const { id, name } = modelOptions[architecture];
-      const matches = takes.length ? await model.match(takes, architecture) : [];
+      const { id, name } = starter ? starterModelOption : modelOptions[architecture];
+      const matches = takes.length ? await matchWords(takes) : [];
       const threshold = papThreshold();
       const predictions = matches.map((match) => wordPrediction(match, architecture, threshold));
       return { predictions, model: id, name };
     } catch (error) {
-      modelState = 'untrained';
+      modelState = starter ? 'ready' : 'untrained';
       clearValidation();
-      setStatus('Could not match the rhythm. Train the model again to retry.', 'error', modelStatus);
+      setStatus(starter ? 'Could not match the rhythm. Try recording another take.' :
+        'Could not match the rhythm. Train the model again to retry.', 'error', modelStatus);
       updateControls();
       throw error;
     }
