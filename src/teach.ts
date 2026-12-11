@@ -2,7 +2,7 @@ import { normalizeVolume } from './audio-normalization';
 import { drumLanes, type DrumLane } from './drums';
 import type { Dataset, DatasetEntry, WordLabel } from './dataset';
 import { Microphone, microphoneError } from './microphone';
-import { modelOptions, savedModel, saveModel, starterModelOption, type ModelArchitecture } from './model-options';
+import { modelArchitectures, modelOptions, savedModel, saveModel, starterModelOptions, type ModelArchitecture } from './model-options';
 import { reviewedWord, setupModelValidation, type ValidationState } from './model-validation';
 import { setupRangeDial } from './range-dial';
 import { isTrainingReview, recordingGroup, trainingExampleKey } from './review-split';
@@ -98,12 +98,31 @@ export function setupTeach(
   modelSelect.value = architecture;
   modelSelect.addEventListener('change', async () => {
     if (modelSelect.disabled) return;
-    architecture = modelSelect.value as ModelArchitecture;
+    const selected = modelSelect.value as ModelArchitecture;
+    const restoreFocus = document.activeElement === modelSelect;
+    if (starter && selected !== architecture) {
+      modelState = 'restoring';
+      updateControls();
+      setStatus(`Loading ${starterModelOptions[selected].name}…`, 'idle', modelStatus);
+      try {
+        const { loadStarterModel } = await import('./starter-model');
+        starter = await loadStarterModel(selected);
+      } catch (error) {
+        console.error('Could not switch starter model', error);
+        modelSelect.value = architecture;
+        setStatus(`Could not load ${starterModelOptions[selected].name}. ${starterModelOptions[architecture].name} is still ready.`, 'error', modelStatus);
+        return;
+      } finally {
+        modelState = 'ready';
+        updateControls();
+        if (restoreFocus && document.activeElement === document.body && !modelSelect.disabled) modelSelect.focus();
+      }
+    }
+    architecture = selected;
     saveModel(architecture);
     updateControls();
     if (modelState !== 'ready') return;
     showReadyModel();
-    const restoreFocus = document.activeElement === modelSelect;
     await onModelChange();
     if (restoreFocus && document.activeElement === document.body && !modelSelect.disabled) modelSelect.focus();
   });
@@ -181,7 +200,7 @@ export function setupTeach(
     if (starter) {
       const instruction = canTrain() ? 'Select Train models to use your own examples.' :
         `Teach ${minimumTakes} examples of each word to train your own model.`;
-      setStatus(`Starter Random Forest ready. ${instruction}`, 'complete', modelStatus);
+      setStatus(`${starterModelOptions[architecture].name} ready. ${instruction}`, 'complete', modelStatus);
       return;
     }
     const name = modelOptions[architecture].name;
@@ -224,7 +243,7 @@ export function setupTeach(
     }
 
     const testing = active?.kind === 'test';
-    modelSelect.disabled = locked || Boolean(starter);
+    modelSelect.disabled = locked;
     papDial.setLocked(locked || modelState !== 'ready' || architecture !== 'rf');
     trainButton.disabled = locked || (modelState === 'ready' && !starter && !newExamples) || !canTrain();
     if (modelState === 'restoring') trainButton.textContent = 'Loading models…';
@@ -355,12 +374,7 @@ export function setupTeach(
   }
 
   function setReadyModel(takes: TrainingTake[], saved: boolean, changed: boolean, restored = false): void {
-    if (starter) {
-      starter = undefined;
-      architecture = savedModel();
-      modelSelect.value = architecture;
-      modelSelect.querySelector<HTMLOptionElement>('option[value="rf"]')!.text = modelOptions.rf.name;
-    }
+    starter = undefined;
     const ids = new Set(takes.map(({ id }) => id));
     const fittedEntries = dataset.entries.filter(({ metadata }) => ids.has(metadata.id));
     const reviewedCount = fittedEntries.filter(({ metadata }) => isTrainingReview(metadata)).length;
@@ -423,19 +437,22 @@ export function setupTeach(
     const previousMessage = modelStatus.textContent ?? '';
     modelState = 'restoring';
     updateControls();
-    setStatus('Loading the starter Random Forest…', 'idle', modelStatus);
+    setStatus(`Loading ${starterModelOptions[architecture].name}…`, 'idle', modelStatus);
     try {
       const { loadStarterModel } = await import('./starter-model');
-      starter = await loadStarterModel();
-      architecture = 'rf';
-      modelSelect.value = architecture;
-      modelSelect.querySelector<HTMLOptionElement>('option[value="rf"]')!.text = starterModelOption.name;
+      starter = await loadStarterModel(architecture);
       modelState = 'ready';
       showReadyModel();
+      window.setTimeout(() => {
+        if (!starter) return;
+        for (const other of modelArchitectures) {
+          if (other !== architecture) void loadStarterModel(other).catch(() => undefined);
+        }
+      }, 0);
     } catch (error) {
-      console.error('Could not load the starter Random Forest', error);
+      console.error('Could not load the starter model', error);
       modelState = previousState;
-      setStatus(`Could not load the starter Random Forest. ${previousMessage}`, 'error', modelStatus);
+      setStatus(`Could not load ${starterModelOptions[architecture].name}. ${previousMessage}`, 'error', modelStatus);
     } finally {
       updateControls();
     }
@@ -510,7 +527,7 @@ export function setupTeach(
     try {
       const [match] = await matchWords([take]);
       const prediction = wordPrediction(match, architecture, papThreshold());
-      dataset.update(archived, { prediction, model: (starter ? starterModelOption : modelOptions[architecture]).id });
+      dataset.update(archived, { prediction, model: (starter ? starterModelOptions : modelOptions)[architecture].id });
       modelState = 'ready';
       showTestMatch(prediction);
     } catch (error) {
@@ -537,7 +554,7 @@ export function setupTeach(
 
   async function matchRhythm(takes: VoiceTake[]) {
     try {
-      const { id, name } = starter ? starterModelOption : modelOptions[architecture];
+      const { id, name } = (starter ? starterModelOptions : modelOptions)[architecture];
       const matches = takes.length ? await matchWords(takes) : [];
       const threshold = papThreshold();
       const predictions = matches.map((match) => wordPrediction(match, architecture, threshold));

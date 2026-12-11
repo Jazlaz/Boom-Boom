@@ -1,6 +1,6 @@
 import { otherSound, type Dataset, type DatasetEntry } from './dataset';
 import { drumLanes } from './drums';
-import { modelOptions, starterModelOption } from './model-options';
+import { modelOptions, starterModelOptions } from './model-options';
 import type { ValidationState } from './model-validation';
 import { isReviewClip } from './review-split';
 import type { RhythmClassification, RhythmClip } from './rhythm-audio';
@@ -18,7 +18,7 @@ export function setupDatasetReview(dataset: Dataset, beforePlayback: () => void)
   let locked = false;
   let visibleLibrary = '';
   const reviewLists = [test, rhythm, library, validation];
-  const models = [...Object.values(modelOptions), starterModelOption];
+  const models = [...Object.values(modelOptions), ...Object.values(starterModelOptions)];
 
   function update(): void {
     status.textContent = dataset.status;
