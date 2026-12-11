@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Teach Boom Boom your drum words and build loops in a browser sequencer." />
+    <title>Boom Boom</title>
+  </head>
+  <body>
+    <main class="app">
+      <header class="app-header">
+        <div class="app-mark" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div>
+          <h1>Boom Boom</h1>
+          <p>Drum sequencer</p>
+        </div>
+      </header>
+
+      <section id="teach" class="teach" aria-labelledby="teach-title">
+        <div class="teach-heading">
+          <div>
+            <h2 id="teach-title">Teach</h2>
+            <p>Boom plays kick. Pap plays snare. Record more examples to improve your model.</p>
+          </div>
+          <p class="teach-privacy">Completed clips are saved locally to the dataset.</p>
+        </div>
+        <div id="teach-words" class="teach-words"></div>
+        <p id="teach-status" class="teach-status" role="status" aria-atomic="true">Choose a drum and select Record.</p>
+        <div class="word-model">
+          <div class="word-model-actions">
+            <label class="model-picker" for="model-architecture">
+              Model
+              <select id="model-architecture" class="sound-select" disabled></select>
+            </label>
+            <div class="range-control pap-sensitivity">
+              <div class="range-knob">
+                <input id="pap-threshold" type="range" min="10" max="90" step="1" value="35"
+                  title="Random Forest only. Drag down for more Pap, or up for more Boom." disabled />
+                <span class="range-dial" aria-hidden="true"></span>
+              </div>
+              <div class="range-caption" title="Random Forest only. Lower the threshold to classify more hits as Pap.">
+                <label for="pap-threshold">Pap threshold</label>
+                <output id="pap-threshold-value" for="pap-threshold" aria-hidden="true">35%</output>
+              </div>
+            </div>
+            <button id="train-model" class="record-button" type="button" disabled>Train model</button>
+            <button id="test-model" class="record-button test-button" type="button" disabled>Test a word</button>
+          </div>
+          <p id="model-status" class="teach-status" role="status" aria-atomic="true">Loading saved examples…</p>
+        </div>
+        <div id="test-clip-review" hidden></div>
+      </section>
+
+      <section class="sequencer" aria-label="Drum sequencer">
+        <div class="transport">
+          <button id="transport-toggle" class="play-button" type="button">
+            <span class="transport-icon" aria-hidden="true"></span>
+            <span id="transport-label">Play</span>
+          </button>
+
+          <div class="transport-fields">
+            <div class="field tempo-field">
+              <label for="tempo">Tempo</label>
+              <div class="tempo-control">
+                <input id="tempo" type="number" min="40" max="240" step="1" value="90" inputmode="numeric" />
+                <span aria-hidden="true">BPM</span>
+                <button id="tap-tempo" class="tap-tempo" type="button" aria-label="Tap tempo"
+                  title="Tap along with the beat to set the tempo">Tap</button>
+                <output id="tap-tempo-status" class="tap-tempo-status"></output>
+              </div>
+            </div>
+
+            <div class="field">
+              <span id="bars-label">Length</span>
+              <div id="bar-options" class="bar-options" role="group" aria-labelledby="bars-label">
+                <button type="button" data-bars="1" aria-pressed="true">1 bar</button>
+                <button type="button" data-bars="2" aria-pressed="false">2 bars</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="swing">Swing</label>
+              <div class="swing-control">
+                <input id="swing" type="range" min="50" max="75" step="1" value="50"
+                  title="50% is straight. Higher values delay every other sixteenth note." />
+                <output id="swing-value" for="swing" aria-hidden="true">50%</output>
+              </div>
+            </div>
+          </div>
+
+          <button id="clear-pattern" class="clear-button" type="button">Clear pattern</button>
+        </div>
+
+        <div id="rhythm-capture" class="rhythm-capture" data-state="idle">
+          <div class="rhythm-actions">
+            <button id="record-rhythm" type="button" disabled>Record rhythm</button>
+            <button id="undo-rhythm" type="button" hidden>Undo take</button>
+          </div>
+          <div class="range-control">
+            <div class="range-knob">
+              <input id="noise-floor" type="range" min="-12" max="12" step="1" value="0"
+                title="Drag up or down. Lower values pick up quieter sounds." />
+              <span class="range-dial" aria-hidden="true"></span>
+            </div>
+            <div class="range-caption">
+              <label for="noise-floor">Noise floor</label>
+              <output id="noise-floor-value" for="noise-floor" aria-hidden="true">0 dB</output>
+            </div>
+          </div>
+          <div id="rhythm-meter" class="rhythm-meter" aria-hidden="true">
+            <span>1</span><span>2</span><span>3</span><span>4</span>
+          </div>
+          <p id="rhythm-status" role="status" aria-atomic="true">Teach words and train the model to record a rhythm.</p>
+        </div>
+
+        <div class="pattern-scroll" role="region" aria-label="Drum pattern" tabindex="0">
+          <div id="pattern" class="pattern" data-bars="1"></div>
+        </div>
+        <details id="rhythm-clip-review" class="clip-review" hidden>
+          <summary>Review detected clips</summary>
+          <ol></ol>
+        </details>
+
+        <footer class="sequencer-footer">
+          <p id="playback-error" role="alert" hidden></p>
+          <p class="step-hint">Select a step to add or remove a hit.</p>
+          <p class="shortcut"><kbd>Space</kbd> Play / stop</p>
+          <button id="export-midi" class="midi-button" type="button">Download MIDI</button>
+        </footer>
+      </section>
+
+      <section class="dataset-panel" aria-labelledby="dataset-title">
+        <h2 id="dataset-title">Dataset</h2>
+        <p id="dataset-status" role="status">Opening local archive…</p>
+        <section class="model-validation" aria-labelledby="validation-title">
+          <h3 id="validation-title">Held-out validation</h3>
+          <p id="validation-status" role="status">Results appear when the models are ready.</p>
+          <div id="validation-results"></div>
+        </section>
+        <details id="dataset-review" class="clip-review">
+          <summary>Review saved test and rhythm clips</summary>
+          <ol></ol>
+        </details>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
