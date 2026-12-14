@@ -1,7 +1,7 @@
 import { readModelSnapshot, readModelWeights, writeModels, type SavedWeights } from './model-cache';
 import { modelArchitectures, type ModelArchitecture } from './model-options';
 import { trainingExampleKey } from './review-split';
-import { speechFeatures, type VoiceTake } from './speech-features';
+import { featureCounts, speechFeatures, type VoiceTake } from './speech-features';
 import pythonSource from './voice-model.py?raw';
 import type { ModelMatch, ModelReply, ModelRequest, RestoredModels } from './word-model';
 
@@ -75,7 +75,8 @@ async function restoreModels(exampleKeys: string[], architecture: ModelArchitect
   } catch {
     return { state: 'missing' };
   }
-  return { state: 'ready', exampleKeys: saved.exampleKeys };
+  const needsFeatureUpdate = 'weights' in saved || saved.forestFeatureCount !== featureCounts.bandsFlux;
+  return { state: 'ready', exampleKeys: saved.exampleKeys, needsFeatureUpdate };
 }
 
 async function prepareModel(architecture: ModelArchitecture): Promise<void> {
@@ -92,7 +93,7 @@ function validate(model: PythonModel, takes: VoiceTake[]): void {
   const features: number[][] = [];
   takes.forEach((take, index) => {
     try {
-      const values = speechFeatures(take);
+      const values = speechFeatures(take, 'bandsFlux');
       if (!values.every(Number.isFinite)) return;
       features.push(values);
       indices.push(index);
@@ -115,7 +116,7 @@ self.addEventListener('message', async ({ data }) => {
     }
     if (data.type === 'train') {
       const model = await (python ??= loadModel());
-      const examples = data.takes.map((take) => ({ label: take.label, features: speechFeatures(take) }));
+      const examples = data.takes.map((take) => ({ label: take.label, features: speechFeatures(take, 'bandsFlux') }));
       const weights: SavedWeights = JSON.parse(model.train(JSON.stringify(examples)));
       for (const architecture of modelArchitectures) loaded.add(architecture);
       legacyExampleKeys = undefined;
@@ -130,7 +131,8 @@ self.addEventListener('message', async ({ data }) => {
       validate(await (python ??= loadModel()), data.takes);
     } else {
       const model = await ensureModel(data.architecture);
-      const features = data.takes.map(speechFeatures);
+      const profile = data.architecture === 'rf' ? 'bandsFlux' : 'mfcc';
+      const features = data.takes.map((take) => speechFeatures(take, profile));
       const matches: ModelMatch[] = JSON.parse(model.match(JSON.stringify(features), data.architecture));
       self.postMessage({ type: 'match', matches });
     }

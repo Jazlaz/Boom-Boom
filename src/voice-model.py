@@ -49,9 +49,11 @@ def train(examples_json):
     global _classifiers
     examples = json.loads(examples_json)
     features = [example["features"] for example in examples]
+    # Only the personal forest benefited from adding band ratios and flux.
+    mfcc = [row[:36] for row in features]
     labels = [example["label"] for example in examples]
     _classifiers = {
-        architecture: fit_classifier(features, labels, architecture)
+        architecture: fit_classifier(features if architecture == "rf" else mfcc, labels, architecture)
         for architecture in ("knn", "rf", "svm", "rbf")
     }
     return pack_models()
@@ -73,6 +75,8 @@ def match(features_json, architecture):
     if not features:
         return "[]"
     classifier = _classifiers[architecture]
+    # Validation sends one shared matrix. Saved 36-feature forests also use its MFCC prefix.
+    features = [row[:classifier.n_features_in_] for row in features]
     labels = classifier.predict(features).tolist()
     if architecture == "rf":
         pap_column = list(classifier.classes_).index("snare")

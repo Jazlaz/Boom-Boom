@@ -204,7 +204,8 @@ export function setupTeach(
       return;
     }
     const name = modelOptions[architecture].name;
-    const update = newExamples ? ' Select Update models to use the changed examples.' : '';
+    const updateReason = fittedSignature ? 'your changed examples' : 'the new audio features';
+    const update = newExamples ? ` Select Update models to use ${updateReason}.` : '';
     const storage = modelsSaved ? '' : ' The browser could not save the trained models.';
     setStatus(`${name} ready · ${trainedSummary}.${update}${storage}`, 'complete', modelStatus);
   }
@@ -373,7 +374,7 @@ export function setupTeach(
     return takes.map(trainingExampleKey).sort().join(',');
   }
 
-  function setReadyModel(takes: TrainingTake[], saved: boolean, changed: boolean, restored = false): void {
+  function setReadyModel(takes: TrainingTake[], saved: boolean, changed: boolean, restored?: { needsFeatureUpdate: boolean }): void {
     starter = undefined;
     const ids = new Set(takes.map(({ id }) => id));
     const fittedEntries = dataset.entries.filter(({ metadata }) => ids.has(metadata.id));
@@ -381,10 +382,10 @@ export function setupTeach(
     const mix = reviewedCount ? ` including ${reviewedCount} reviewed clips` : '';
     const totals = cards.map(({ laneId, word }) =>
       `${takes.filter(({ label }) => label === laneId).length} ${word}`).join(' + ');
-    fittedSignature = trainingSignature(takes);
+    fittedSignature = restored?.needsFeatureUpdate ? '' : trainingSignature(takes);
     trainedSummary = `${totals} examples${mix}`;
     modelsSaved = saved;
-    newExamples = changed;
+    newExamples = changed || Boolean(restored?.needsFeatureUpdate);
     modelState = 'ready';
     showReadyModel();
     const groups = new Set(fittedEntries.map(({ metadata }) => recordingGroup(metadata)));
@@ -408,7 +409,7 @@ export function setupTeach(
       if (result.state === 'ready') {
         const savedKeys = new Set(result.exampleKeys);
         const fitted = takes.filter((take) => savedKeys.has(trainingExampleKey(take)));
-        setReadyModel(fitted, true, fitted.length !== takes.length || signature !== reviewedSignature, true);
+        setReadyModel(fitted, true, fitted.length !== takes.length || signature !== reviewedSignature, result);
         return true;
       }
       if (result.state === 'stale') {

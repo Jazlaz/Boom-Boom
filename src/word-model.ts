@@ -16,7 +16,8 @@ export interface ValidationMatches {
   matches: Record<ModelArchitecture, ModelMatch[]>;
 }
 
-export type RestoredModels = { state: 'missing' | 'stale' | 'unavailable' } | { state: 'ready'; exampleKeys: string[] };
+export type RestoredModels = { state: 'missing' | 'stale' | 'unavailable' } |
+  { state: 'ready'; exampleKeys: string[]; needsFeatureUpdate: boolean };
 export type ModelRequest = { type: 'train'; takes: TrainingTake[] } |
   { type: 'restore'; exampleKeys: string[]; architecture: ModelArchitecture } |
   { type: 'prepare'; architecture: ModelArchitecture } |

@@ -16,7 +16,7 @@ async function extractVariants(): Promise<void> {
     const features = audio.map((encoded) => {
       const bytes = Buffer.from(encoded, 'base64');
       const samples = new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
-      const values = speechFeatures({ samples, sampleRate });
+      const values = speechFeatures({ samples, sampleRate }, 'fluxDelta');
       if (!values.every(Number.isFinite)) throw new Error('Invalid augmented features.');
       return values;
     });
@@ -36,7 +36,7 @@ async function main(): Promise<void> {
 
     const wav = await readFile(`dataset/normalized/${metadata.id}.wav`);
     const bytes = wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength) as ArrayBuffer;
-    const features = speechFeatures(decodeArchiveWav(bytes));
+    const features = speechFeatures(decodeArchiveWav(bytes), 'fluxDelta');
     if (!features.every(Number.isFinite)) throw new Error(`Invalid voice features for ${metadata.id}.`);
     examples.push({
       id: metadata.id, features, label: actual.laneId, group: recordingGroup(metadata),

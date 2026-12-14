@@ -1,4 +1,5 @@
 import { modelArchitectures, type ModelArchitecture } from './model-options';
+import { featureCounts } from './speech-features';
 
 interface LegacyModels {
   exampleKeys: string[];
@@ -8,6 +9,7 @@ interface LegacyModels {
 interface ModelIndex {
   id: string;
   exampleKeys: string[];
+  forestFeatureCount?: number;
 }
 
 interface CachedWeights {
@@ -18,7 +20,7 @@ interface CachedWeights {
 export type SavedWeights = Record<ModelArchitecture, string>;
 
 const storeName = 'models';
-// Bump this key when the feature extractor, model definitions, or Python runtime changes.
+// The v5 MFCC prefix remains usable. Older forests can be upgraded on request.
 const modelKey = 'boom-pap-normalized-reviewed-v5';
 const indexKey = `${modelKey}:index`;
 
@@ -64,7 +66,8 @@ export async function writeModels(exampleKeys: string[], weights: SavedWeights, 
       transaction.oncomplete = () => resolve();
       transaction.onabort = () => reject(transaction.error);
       function putModels(): void {
-        store.put({ id, exampleKeys } satisfies ModelIndex, indexKey);
+        const forestFeatureCount = migrateLegacy ? featureCounts.mfcc : featureCounts.bandsFlux;
+        store.put({ id, exampleKeys, forestFeatureCount } satisfies ModelIndex, indexKey);
         for (const architecture of modelArchitectures) {
           store.put({ snapshotId: id, weights: weights[architecture] } satisfies CachedWeights, `${modelKey}:${architecture}`);
         }

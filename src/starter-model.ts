@@ -1,5 +1,5 @@
 import type { ModelArchitecture } from './model-options';
-import { speechFeatureCount, speechFeatures, type VoiceTake } from './speech-features';
+import { featureCounts, speechFeatures, type VoiceTake } from './speech-features';
 import type { ModelMatch } from './word-model';
 
 type TreeNode = number | [feature: number, threshold: number, left: number, right: number];
@@ -23,8 +23,10 @@ const modelUrls = {
   rbf: new URL('./starter-rbf.json', import.meta.url),
 };
 const loading = new Map<ModelArchitecture, Promise<StarterModel>>();
+const starterFeatures = { rf: 'flux', knn: 'mfcc', svm: 'fluxDelta', rbf: 'flux' } as const;
 
 function isStarterForest(data: Partial<StarterForest> | null): data is StarterForest {
+  const speechFeatureCount = featureCounts[starterFeatures.rf];
   return data?.version === 1 && data.featureCount === speechFeatureCount &&
     Array.isArray(data.trees) && data.trees.length > 0 &&
     data.trees.every((tree) => Array.isArray(tree) && tree.length > 0 && tree.every((node, index) => {
@@ -52,8 +54,8 @@ function scoreStarterForest(forest: StarterForest, features: number[]): number {
   return score / forest.trees.length;
 }
 
-function isFeatureVector(value: unknown): value is number[] {
-  return Array.isArray(value) && value.length === speechFeatureCount && value.every(Number.isFinite);
+function isFeatureVector(value: unknown, length: number): value is number[] {
+  return Array.isArray(value) && value.length === length && value.every(Number.isFinite);
 }
 
 function squaredDistance(first: number[], second: number[]): number {
@@ -65,7 +67,8 @@ function svmMatch(margin: number): ModelMatch {
 }
 
 function makePredictor(architecture: ModelArchitecture, asset: Record<string, unknown> | null): Predictor | undefined {
-  if (asset?.version !== 1 || asset.featureCount !== speechFeatureCount) return;
+  const count = featureCounts[starterFeatures[architecture]];
+  if (asset?.version !== 1 || asset.featureCount !== count) return;
   if (architecture === 'rf') {
     if (!isStarterForest(asset)) return;
     return (features) => {
@@ -75,18 +78,18 @@ function makePredictor(architecture: ModelArchitecture, asset: Record<string, un
   }
   if (architecture === 'svm') {
     const { weights, intercept } = asset;
-    if (!isFeatureVector(weights) || typeof intercept !== 'number' || !Number.isFinite(intercept)) return;
+    if (!isFeatureVector(weights, count) || typeof intercept !== 'number' || !Number.isFinite(intercept)) return;
     return (features) => svmMatch(features.reduce((sum, value, index) => sum + value * weights[index], intercept));
   }
 
   const { mean, scale } = asset;
-  if (!isFeatureVector(mean) || !isFeatureVector(scale) || scale.some((value) => value <= 0)) return;
+  if (!isFeatureVector(mean, count) || !isFeatureVector(scale, count) || scale.some((value) => value <= 0)) return;
   const standardize = (features: number[]) => features.map((value, index) => (value - mean[index]) / scale[index]);
   if (architecture === 'knn') {
     const { prototypes, neighbors } = asset;
     if (!Array.isArray(prototypes) || typeof neighbors !== 'number' ||
         !Number.isInteger(neighbors) || neighbors < 1 || neighbors > prototypes.length || !prototypes.every((entry) =>
-          Array.isArray(entry) && entry.length === 2 && (entry[0] === 0 || entry[0] === 1) && isFeatureVector(entry[1]))) return;
+          Array.isArray(entry) && entry.length === 2 && (entry[0] === 0 || entry[0] === 1) && isFeatureVector(entry[1], count))) return;
     return (features) => {
       const input = standardize(features);
       const closest = (prototypes as [number, number[]][]).map(([label, point]) => ({
@@ -109,7 +112,7 @@ function makePredictor(architecture: ModelArchitecture, asset: Record<string, un
   if (typeof gamma !== 'number' || !(gamma > 0) || !Number.isFinite(gamma) ||
       typeof intercept !== 'number' || !Number.isFinite(intercept) || !Array.isArray(terms) ||
       !terms.length || !terms.every((entry) =>
-        Array.isArray(entry) && entry.length === 2 && Number.isFinite(entry[0]) && isFeatureVector(entry[1]))) return;
+        Array.isArray(entry) && entry.length === 2 && Number.isFinite(entry[0]) && isFeatureVector(entry[1], count))) return;
   return (features) => {
     const input = standardize(features);
     const margin = (terms as [number, number[]][]).reduce((sum, [weight, center]) =>
@@ -122,7 +125,7 @@ export function createStarterPredictor(architecture: ModelArchitecture, asset: R
   const predict = makePredictor(architecture, asset);
   if (!predict) throw new Error('Invalid starter model.');
   return (features) => {
-    if (!isFeatureVector(features)) throw new Error('Invalid voice features.');
+    if (!isFeatureVector(features, featureCounts[starterFeatures[architecture]])) throw new Error('Invalid voice features.');
     return predict(features);
   };
 }
@@ -133,7 +136,7 @@ export function loadStarterModel(architecture: ModelArchitecture): Promise<Start
   const pending = fetch(modelUrls[architecture]).then(async (response) => {
     if (!response.ok) throw new Error('Could not download the starter model.');
     const predict = createStarterPredictor(architecture, await response.json());
-    return { match: (takes: VoiceTake[]) => takes.map((take) => predict(speechFeatures(take))) };
+    return { match: (takes: VoiceTake[]) => takes.map((take) => predict(speechFeatures(take, starterFeatures[architecture]))) };
   }).catch((error) => {
     loading.delete(architecture);
     throw error;

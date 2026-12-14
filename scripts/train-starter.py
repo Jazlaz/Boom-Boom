@@ -19,6 +19,11 @@ from sklearn.neighbors import KNeighborsClassifier
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 
+# The extractor emits regional MFCCs, then flux, then absolute MFCC deltas.
+MFCC_COUNT = 36
+FLUX_COUNT = MFCC_COUNT + 6
+FULL_COUNT = FLUX_COUNT + 12
+
 
 def export_tree(tree, pap_column):
     nodes = []
@@ -99,6 +104,13 @@ def training_arrays(training):
     return np.asarray(features), np.asarray(labels), np.asarray(sources)
 
 
+def prototype_data(features, labels, sources):
+    scaler = StandardScaler().fit(features)
+    centers, center_labels = aggregate_prototypes(scaler.transform(features), labels, sources)
+    fields = {"mean": scaler.mean_.tolist(), "scale": scaler.scale_.tolist()}
+    return scaler, centers, center_labels, fields
+
+
 def main():
     root = Path(__file__).resolve().parents[1]
     with (root / "dataset/.starter-features.json").open(encoding="utf-8") as file:
@@ -111,20 +123,21 @@ def main():
     train_features, train_labels, sources = training_arrays(training)
     heldout_features = np.asarray([item["features"] for item in holdout])
     heldout_labels = np.asarray([item["label"] for item in holdout])
-    model = fit_classifier(train_features, train_labels, "rf")
+    if train_features.shape[1] != FULL_COUNT:
+        raise ValueError("Rebuild the feature extractor and regenerate the starter features.")
+    model = fit_classifier(train_features[:, :FLUX_COUNT], train_labels, "rf")
     pap_column = list(model.classes_).index("snare")
     trees = [export_tree(estimator.tree_, pap_column) for estimator in model.estimators_]
 
-    features = np.asarray([item["features"] for item in examples], dtype=np.float32)
+    features = np.asarray([item["features"][:FLUX_COUNT] for item in examples], dtype=np.float32)
     expected = model.predict_proba(features)[:, pap_column]
     actual = np.asarray([score_export(trees, item) for item in features])
     np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-12)
     print(f"Trained on {len(training)} originals and {len(train_features) - len(training)} variants.")
     print(f"Held out {len(holdout)} clips from {len({item['group'] for item in holdout})} takes.")
-    holdout_scores = model.predict_proba(heldout_features)[:, pap_column]
-    feature_count = train_features.shape[1]
+    holdout_scores = model.predict_proba(heldout_features[:, :FLUX_COUNT])[:, pap_column]
     report("Random Forest at 35% Pap threshold", np.where(holdout_scores >= 0.35, "snare", "kick"), heldout_labels)
-    save_model(root, "forest", feature_count, {"trees": trees})
+    save_model(root, "forest", FLUX_COUNT, {"trees": trees})
 
     linear = fit_classifier(train_features, train_labels, "svm")
     scaler, estimator = linear.steps[0][1], linear.steps[1][1]
@@ -132,22 +145,22 @@ def main():
     intercept = float(estimator.intercept_[0] - scaler.mean_ @ weights)
     np.testing.assert_allclose(heldout_features @ weights + intercept, linear.decision_function(heldout_features), atol=1e-12)
     report("Linear SVM", linear.predict(heldout_features), heldout_labels)
-    save_model(root, "svm", feature_count, {"weights": weights.tolist(), "intercept": intercept})
+    save_model(root, "svm", FULL_COUNT, {"weights": weights.tolist(), "intercept": intercept})
 
-    scaler = StandardScaler().fit(train_features)
-    centers, center_labels = aggregate_prototypes(scaler.transform(train_features), train_labels, sources)
-    scaled_holdout = scaler.transform(heldout_features)
-    scale_fields = {"mean": scaler.mean_.tolist(), "scale": scaler.scale_.tolist()}
-    print(f"Built {len(centers)} aggregate prototypes for KNN and RBF SVM.")
-
+    # KNN and RBF use different feature spaces, so each needs its own clusters.
+    knn_scaler, centers, center_labels, scale_fields = prototype_data(
+        train_features[:, :MFCC_COUNT], train_labels, sources)
     knn = KNeighborsClassifier(n_neighbors=3, weights="distance", algorithm="brute", n_jobs=1).fit(centers, center_labels)
-    report("KNN with aggregate prototypes", knn.predict(scaled_holdout), heldout_labels)
-    save_model(root, "knn", feature_count, {
+    report("KNN with aggregate prototypes", knn.predict(knn_scaler.transform(heldout_features[:, :MFCC_COUNT])), heldout_labels)
+    save_model(root, "knn", MFCC_COUNT, {
         **scale_fields, "neighbors": knn.n_neighbors,
         "prototypes": [[int(label == "snare"), center.tolist()] for label, center in zip(center_labels, centers)],
     })
 
-    gamma = 1 / feature_count
+    rbf_scaler, centers, center_labels, scale_fields = prototype_data(
+        train_features[:, :FLUX_COUNT], train_labels, sources)
+    scaled_holdout = rbf_scaler.transform(heldout_features[:, :FLUX_COUNT])
+    gamma = 1 / FLUX_COUNT
     rbf = SVC(kernel="rbf", gamma=gamma).fit(centers, center_labels)
     terms = [[float(weight), vector.tolist()] for weight, vector in zip(rbf.dual_coef_[0], rbf.support_vectors_)]
     intercept = float(rbf.intercept_[0])
@@ -156,18 +169,17 @@ def main():
         np.exp(-gamma * squared_distances) @ rbf.dual_coef_[0] + intercept, rbf.decision_function(scaled_holdout), atol=1e-12,
     )
     report("RBF SVM with aggregate prototypes", rbf.predict(scaled_holdout), heldout_labels)
-    save_model(root, "rbf", feature_count, {**scale_fields, "gamma": gamma, "intercept": intercept, "terms": terms})
+    save_model(root, "rbf", FLUX_COUNT, {**scale_fields, "gamma": gamma, "intercept": intercept, "terms": terms})
 
     probes = [(f, item["label"]) for item in holdout for f in item.get("probes", [])]
     if probes:
         print(f"Stress test on {len(probes)} simulated versions of the held-out clips:")
         simulated, labels = map(np.asarray, zip(*probes))
-        scaled = scaler.transform(simulated)
-        scores = model.predict_proba(simulated)[:, pap_column]
+        scores = model.predict_proba(simulated[:, :FLUX_COUNT])[:, pap_column]
         report("Random Forest at 35% Pap threshold", np.where(scores >= 0.35, "snare", "kick"), labels)
         report("Linear SVM", linear.predict(simulated), labels)
-        report("KNN", knn.predict(scaled), labels)
-        report("RBF SVM", rbf.predict(scaled), labels)
+        report("KNN", knn.predict(knn_scaler.transform(simulated[:, :MFCC_COUNT])), labels)
+        report("RBF SVM", rbf.predict(rbf_scaler.transform(simulated[:, :FLUX_COUNT])), labels)
 
 
 if __name__ == "__main__":
