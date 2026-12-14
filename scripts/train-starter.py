@@ -3,7 +3,10 @@
 Run from the project root after extracting the private features:
   npx --no-install esbuild scripts/extract-starter-features.ts --bundle --platform=node --outfile=dataset/.extract-starter.cjs
   node dataset/.extract-starter.cjs
+  python scripts/augment-voices.py
   python scripts/train-starter.py
+
+Skip the augmentation command to fit a baseline from the original clips.
 """
 
 import json
@@ -42,29 +45,32 @@ def score_export(forest, features):
     return sum(probabilities) / len(probabilities)
 
 
-def aggregate_prototypes(features, labels):
-    """Pool at least eight same-label examples into each public prototype."""
+def aggregate_prototypes(features, labels, sources):
+    """Pool at least eight distinct original clips into each public prototype."""
     minimum_size = 8
     centers = []
     center_labels = []
     for label in ("kick", "snare"):
-        samples = features[labels == label]
-        if len(samples) < minimum_size:
+        indices = np.flatnonzero(labels == label)
+        originals = len(np.unique(sources[indices]))
+        if originals < minimum_size:
             raise ValueError(f"Too few examples to derive {label} prototypes.")
-        count = min(16, len(samples) // minimum_size)
-        assignments = KMeans(n_clusters=count, n_init=10, random_state=42).fit_predict(samples)
-        groups = [samples[assignments == group] for group in np.unique(assignments)]
-        while min(map(len, groups)) < minimum_size:
-            smallest = min(range(len(groups)), key=lambda index: len(groups[index]))
-            part = groups.pop(smallest)
-            center = part.mean(axis=0)
-            closest = min(range(len(groups)), key=lambda index: np.sum((groups[index].mean(axis=0) - center) ** 2))
+        count = min(16, originals // minimum_size)
+        assignments = KMeans(n_clusters=count, n_init=10, random_state=42).fit_predict(features[indices])
+        groups = [indices[assignments == group] for group in np.unique(assignments)]
+        while True:
+            sizes = [len(np.unique(sources[group])) for group in groups]
+            if min(sizes) >= minimum_size:
+                break
+            part = groups.pop(int(np.argmin(sizes)))
+            center = features[part].mean(axis=0)
+            closest = min(range(len(groups)), key=lambda index: np.sum((features[groups[index]].mean(axis=0) - center) ** 2))
             groups[closest] = np.concatenate((groups[closest], part))
         for group in groups:
-            centers.append(group.mean(axis=0))
+            centers.append(features[group].mean(axis=0))
             center_labels.append(label)
     centers = np.asarray(centers)
-    if np.any(np.all(centers[:, None, :] == features[None, :, :], axis=2)):
+    if any(np.any(np.all(center == features, axis=1)) for center in centers):
         raise ValueError("A prototype duplicates an individual training example.")
     return centers, np.asarray(center_labels)
 
@@ -83,6 +89,16 @@ def report(name, predicted, labels):
           f"Boom {correct[boom].sum()}/{boom.sum()}, Pap {correct[~boom].sum()}/{(~boom).sum()}.")
 
 
+def training_arrays(training):
+    features, labels, sources = [], [], []
+    for index, item in enumerate(training):
+        variants = [item["features"], *item.get("voices", [])]
+        features.extend(variants)
+        labels.extend([item["label"]] * len(variants))
+        sources.extend([item.get("id", index)] * len(variants))
+    return np.asarray(features), np.asarray(labels), np.asarray(sources)
+
+
 def main():
     root = Path(__file__).resolve().parents[1]
     with (root / "dataset/.starter-features.json").open(encoding="utf-8") as file:
@@ -92,8 +108,7 @@ def main():
     if not holdout or {item["group"] for item in training} & {item["group"] for item in holdout}:
         raise ValueError("The starter requires a separate set of held-out takes.")
     fit_classifier = run_path(str(root / "src/voice-model.py"))["fit_classifier"]
-    train_features = np.asarray([item["features"] for item in training])
-    train_labels = np.asarray([item["label"] for item in training])
+    train_features, train_labels, sources = training_arrays(training)
     heldout_features = np.asarray([item["features"] for item in holdout])
     heldout_labels = np.asarray([item["label"] for item in holdout])
     model = fit_classifier(train_features, train_labels, "rf")
@@ -104,7 +119,8 @@ def main():
     expected = model.predict_proba(features)[:, pap_column]
     actual = np.asarray([score_export(trees, item) for item in features])
     np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-12)
-    print(f"Trained on {len(training)} samples. Held out {len(holdout)} clips from {len({item['group'] for item in holdout})} takes.")
+    print(f"Trained on {len(training)} originals and {len(train_features) - len(training)} variants.")
+    print(f"Held out {len(holdout)} clips from {len({item['group'] for item in holdout})} takes.")
     holdout_scores = model.predict_proba(heldout_features)[:, pap_column]
     feature_count = train_features.shape[1]
     report("Random Forest at 35% Pap threshold", np.where(holdout_scores >= 0.35, "snare", "kick"), heldout_labels)
@@ -119,7 +135,7 @@ def main():
     save_model(root, "svm", feature_count, {"weights": weights.tolist(), "intercept": intercept})
 
     scaler = StandardScaler().fit(train_features)
-    centers, center_labels = aggregate_prototypes(scaler.transform(train_features), train_labels)
+    centers, center_labels = aggregate_prototypes(scaler.transform(train_features), train_labels, sources)
     scaled_holdout = scaler.transform(heldout_features)
     scale_fields = {"mean": scaler.mean_.tolist(), "scale": scaler.scale_.tolist()}
     print(f"Built {len(centers)} aggregate prototypes for KNN and RBF SVM.")
@@ -141,6 +157,17 @@ def main():
     )
     report("RBF SVM with aggregate prototypes", rbf.predict(scaled_holdout), heldout_labels)
     save_model(root, "rbf", feature_count, {**scale_fields, "gamma": gamma, "intercept": intercept, "terms": terms})
+
+    probes = [(f, item["label"]) for item in holdout for f in item.get("probes", [])]
+    if probes:
+        print(f"Stress test on {len(probes)} simulated versions of the held-out clips:")
+        simulated, labels = map(np.asarray, zip(*probes))
+        scaled = scaler.transform(simulated)
+        scores = model.predict_proba(simulated)[:, pap_column]
+        report("Random Forest at 35% Pap threshold", np.where(scores >= 0.35, "snare", "kick"), labels)
+        report("Linear SVM", linear.predict(simulated), labels)
+        report("KNN", knn.predict(scaled), labels)
+        report("RBF SVM", rbf.predict(scaled), labels)
 
 
 if __name__ == "__main__":
