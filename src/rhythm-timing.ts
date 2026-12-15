@@ -50,10 +50,21 @@ export function audibleTime(context: AudioContext, now: number): number {
   return context.currentTime - outputDelay(context);
 }
 
+function isPreferredStep(step: number): boolean {
+  const subdivision = step % stepsPerBeat + 1;
+  return subdivision === 1 || subdivision === 4;
+}
+
 export function stepAtOnset(onsetTime: number, timing: RhythmTiming): number | undefined {
   if (onsetTime < timing.start || onsetTime >= timing.end) return;
   const stepDuration = timing.beat / stepsPerBeat;
   const position = (onsetTime - timing.start) / stepDuration;
-  // Use the step containing the attack. The tiny offset corrects floating-point error at grid lines.
+  const boundary = Math.round(position);
+  const tolerance = Math.min(1 / 8, 0.008 / stepDuration);
+  if (boundary > 0 && boundary < timing.steps && Math.abs(position - boundary) <= tolerance) {
+    if (isPreferredStep(boundary)) return boundary;
+    if (isPreferredStep(boundary - 1)) return boundary - 1;
+  }
+  // The tiny offset corrects floating-point error at grid lines.
   return Math.min(timing.steps - 1, Math.floor(position + 1e-9));
 }
