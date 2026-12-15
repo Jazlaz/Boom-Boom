@@ -53,5 +53,7 @@ export function audibleTime(context: AudioContext, now: number): number {
 export function stepAtOnset(onsetTime: number, timing: RhythmTiming): number | undefined {
   if (onsetTime < timing.start || onsetTime >= timing.end) return;
   const stepDuration = timing.beat / stepsPerBeat;
-  return Math.min(timing.steps - 1, Math.round((onsetTime - timing.start) / stepDuration));
+  const position = (onsetTime - timing.start) / stepDuration;
+  // Use the step containing the attack. The tiny offset corrects floating-point error at grid lines.
+  return Math.min(timing.steps - 1, Math.floor(position + 1e-9));
 }

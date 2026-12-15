@@ -19,7 +19,7 @@ Random Forest is ready when you open the app. You can switch to KNN, Linear SVM,
 
 ## How it works
 
-- **Detection and timing.** An AudioWorklet captures microphone audio. The app measures room noise, detects individual sounds, and snaps their attacks to the grid. The **Noise floor** control lets you run detection again on the current take.
+- **Detection and timing.** An AudioWorklet captures microphone audio. The app measures room noise, detects individual sounds, and places each hit in the grid cell where its attack begins. The **Noise floor** control lets you run detection again on the current take.
 - **Feature extraction and classification.** The app summarizes the start, middle, and end of each clip using mel-frequency cepstral coefficients (MFCCs). Depending on the classifier, it also measures changes in the spectrum, changes in the MFCCs, or energy in different frequency bands. The starter models run in TypeScript. Personal models train in a browser worker using scikit-learn through Pyodide. [Feature extraction](src/speech-features.ts) · [Starter models](src/starter-model.ts) · [Training worker](src/word-model-worker.ts)
 - **Training and evaluation.** The starter models were trained from one speaker’s recordings with synthetic variations in pitch, formants, and duration. Labeled rhythm and test clips from the same take stay together when split into training and validation. The synthetic tests measure robustness to those variations. Accuracy on new speakers still needs real-world testing. [Augmentation](scripts/augment-voices.py) · [Validation split](src/review-split.ts)
 
