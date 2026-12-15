@@ -15,6 +15,7 @@ export interface DetectedHit extends VoiceTake {
 
 export interface RhythmSource extends VoiceTake {
   firstFrameTime: number;
+  earliestFirstOnset: number;
   roomNoise: number;
   timing: RhythmTiming;
 }
@@ -24,9 +25,11 @@ export function placeRecordedHit(
   sampleRate: number,
   timing: RhythmTiming,
   noiseFloorScale: number,
+  earliestOnset = timing.start,
 ): DetectedHit | undefined {
-  const onsetTime = onsetAtDownbeat(detection.onsetTime, timing.start, sampleRate);
-  if (onsetTime === undefined) return;
+  const onset = onsetAtDownbeat(detection.onsetTime, earliestOnset, sampleRate);
+  if (onset === undefined) return;
+  const onsetTime = Math.max(timing.start, onset);
   const placement = placeHit({ ...detection, onsetTime }, sampleRate, timing, noiseFloorScale);
   if (!placement) return;
   normalizeVolume(detection.samples);
@@ -34,7 +37,7 @@ export function placeRecordedHit(
 }
 
 export function detectRhythm(source: RhythmSource, noiseFloorScale: number): DetectedHit[] {
-  const { samples, sampleRate, firstFrameTime, roomNoise, timing } = source;
+  const { samples, sampleRate, firstFrameTime, earliestFirstOnset, roomNoise, timing } = source;
   const detector = new WordDetector(rhythmGapFrames, noiseFloorScale, roomNoise);
   const frameSize = Math.round(sampleRate / 100);
   const duration = frameSize / sampleRate;
@@ -44,7 +47,10 @@ export function detectRhythm(source: RhythmSource, noiseFloorScale: number): Det
     const frame = samples.subarray(offset, offset + frameSize);
     const detection = detector.push(frame, time, duration);
     if (detection?.kind !== 'take') continue;
-    const hit = placeRecordedHit(detection, sampleRate, timing, noiseFloorScale);
+    // A lower threshold can find the first attack earlier. Keep it on beat 1
+    // if it still crosses the original downbeat, without shifting the bar.
+    const earliestOnset = hits.length === 0 && detection.endTime > timing.start ? earliestFirstOnset : timing.start;
+    const hit = placeRecordedHit(detection, sampleRate, timing, noiseFloorScale, earliestOnset);
     if (hit) hits.push(hit);
   }
   return hits;

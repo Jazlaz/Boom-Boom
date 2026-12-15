@@ -5,7 +5,7 @@ import { Microphone, microphoneError } from './microphone';
 import { copyAudioFrame, type RhythmAudio, type RhythmClassification, type RhythmClip } from './rhythm-audio';
 import { detectRhythm, placeRecordedHit, rhythmGapFrames, type DetectedHit, type RhythmSource } from './rhythm-detection';
 import {
-  audibleTime, beatsPerBar, countInBars, countInBeats, downbeatLead, onsetAtDownbeat, outputDelay,
+  audibleTime, beatsPerBar, countInBars, countInBeats, firstWordLead, onsetAtDownbeat, outputDelay,
   rhythmTiming, stepsPerBar, stepsPerBeat,
   type RhythmSettings, type RhythmTiming,
 } from './rhythm-timing';
@@ -59,6 +59,7 @@ interface Capture {
   firstSample: number;
   firstFrameTime?: number;
   listenFrom: number;
+  earliestStart: number;
   latestStart: number;
   delay: number;
 }
@@ -116,7 +117,7 @@ export function setupRhythm(options: RhythmOptions) {
     recordButton.textContent = active ? 'Cancel' : matching ? 'Matching…' : 'Record rhythm';
     undoButton.disabled = Boolean(active) || matching;
     if (!active && !matching && controls.dataset.state === 'idle') {
-      const instruction = 'After the two-bar count-in, your first word sets beat 1.';
+      const instruction = 'Your first word around the end of the count-in sets beat 1.';
       setStatus(ready ? instruction : 'Teach words and train the model to record a rhythm.', 'idle');
     }
   }
@@ -190,14 +191,15 @@ export function setupRhythm(options: RhythmOptions) {
 
   function firstWordStart(capture: Capture, onset?: number): number | undefined {
     if (onset === undefined || onset > capture.latestStart) return;
-    return onsetAtDownbeat(onset, capture.cue.start, capture.sampleRate);
+    if (onsetAtDownbeat(onset, capture.earliestStart, capture.sampleRate) !== undefined) return onset;
   }
 
   function startCountIn(recording: Recording, context: AudioContext, sampleRate: number): void {
     // The metronome centers its clicks on these same beat times.
     const cue = rhythmTiming(recording.settings, context.currentTime + 0.08);
-    // Let the detector distinguish a sound already in progress from a new hit on beat 1.
-    const listenFrom = cue.start - downbeatLead(cue);
+    const earliestStart = cue.start - firstWordLead(cue);
+    // Leave enough audio for the detector's 60 ms lead-in plus one 10 ms frame.
+    const listenFrom = earliestStart - 0.07;
     const delay = outputDelay(context) + recording.mic.inputLatency;
     const firstSample = Math.round((listenFrom + delay) * sampleRate);
     const endSample = Math.round((cue.end + firstWordWait + delay + releaseTime + 0.01) * sampleRate);
@@ -207,6 +209,7 @@ export function setupRhythm(options: RhythmOptions) {
       sampleRate,
       firstSample,
       listenFrom,
+      earliestStart,
       latestStart: cue.start + firstWordWait,
       delay,
     };
@@ -220,12 +223,14 @@ export function setupRhythm(options: RhythmOptions) {
   function trimAudio(recording: Recording, capture: Capture, timing: RhythmTiming, tailEnd = timing.end): RhythmAudio {
     const { sampleRate, firstSample, delay, samples } = capture;
     const downbeat = Math.round((timing.start + delay) * sampleRate) - firstSample;
+    const firstHitStart = recording.takes[0]?.startTime ?? timing.start;
+    const first = Math.max(0, Math.min(downbeat, Math.round((firstHitStart + delay) * sampleRate) - firstSample));
     const barEnd = Math.round((timing.end + delay) * sampleRate) - firstSample;
     const end = Math.round((tailEnd + delay) * sampleRate) - firstSample;
-    const take = samples.slice(downbeat, end);
+    const take = samples.slice(first, end);
     normalizeVolume(take);
-    const tailSamples = Math.max(0, take.length - (barEnd - downbeat));
-    return { samples: take, sampleRate, bars: recording.settings.bars, leadSamples: 0, tailSamples };
+    const tailSamples = Math.max(0, take.length - (barEnd - first));
+    return { samples: take, sampleRate, bars: recording.settings.bars, leadSamples: downbeat - first, tailSamples };
   }
 
   function clipTiming(hit: DetectedHit, start: number) {
@@ -280,7 +285,7 @@ export function setupRhythm(options: RhythmOptions) {
       meter.classList.toggle('is-counting-in', countingIn);
       beatLights.forEach((light, index) => light.classList.toggle('is-current', index === beatInBar));
       if (beat === countInBeats - 1) {
-        setStatus('Count-in · last beat. Wait for the count-in to finish.', 'capture');
+        setStatus('Count-in · last beat. Start on the next beat.', 'capture');
       } else if (countingIn) {
         setStatus(`Count-in · bar ${bar + 1} of ${countInBars}.`, 'capture');
       } else if (capturing) {
@@ -324,6 +329,7 @@ export function setupRhythm(options: RhythmOptions) {
     const end = Math.round((timing.end + delay + releaseTime + 0.01) * sampleRate) - firstSample;
     const source = {
       samples: capture.samples.subarray(first, end), sampleRate, firstFrameTime, timing,
+      earliestFirstOnset: Math.max(capture.earliestStart, recording.takes[0]?.startTime ?? timing.start),
       roomNoise: recording.detector.roomNoise ?? 0,
     };
     const original = { scale: recording.noiseFloorScale, takes: recording.takes, clips };

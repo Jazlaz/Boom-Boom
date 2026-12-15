@@ -26,8 +26,9 @@ export function rhythmTiming({ tempo, bars }: RhythmSettings, countIn: number) {
 
 export type RhythmTiming = ReturnType<typeof rhythmTiming>;
 
-export function downbeatLead(timing: RhythmTiming): number {
-  return Math.min(0.12, timing.beat * 0.45);
+export function firstWordLead(timing: RhythmTiming): number {
+  // Allow anticipation and device timing error while staying clear of the last click.
+  return Math.min(0.1, timing.beat * 0.4);
 }
 
 export function onsetAtDownbeat(onset: number, downbeat: number, sampleRate: number): number | undefined {
