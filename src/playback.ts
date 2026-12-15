@@ -1,5 +1,5 @@
 import type { DrumSound } from './drums';
-import { stepsPerBeat, swungStep } from './rhythm-timing';
+import { stepsPerBeat, swingCycleSteps, swungStep } from './rhythm-timing';
 
 interface PlaybackSettings {
   tempo: number;
@@ -23,7 +23,6 @@ export class Playback {
   private timer?: number;
   private playRequest = 0;
   private nextTime = 0;
-  private nextPairTime = 0;
   private nextStep = 0;
   private visibleStep = -1;
   private readonly scheduled: ScheduledStep[] = [];
@@ -89,18 +88,14 @@ export class Playback {
     this.currentStep();
     const { tempo, steps, swing } = this.settings();
     const stepDuration = 60 / tempo / stepsPerBeat;
-    const pairDuration = 2 * stepDuration;
+    const swingCycleDuration = swingCycleSteps * stepDuration;
     const now = context.currentTime;
 
     if (this.nextTime < now) {
-      if (this.nextStep % 2 !== 0) {
-        this.nextStep += 1;
-        this.nextTime = this.nextPairTime;
-      }
-      // Skip elapsed pairs after a suspended or delayed timer without changing the swing phase.
-      const missedPairs = Math.max(0, Math.floor((now - this.nextTime) / pairDuration));
-      this.nextStep += 2 * missedPairs;
-      this.nextTime += missedPairs * pairDuration;
+      // Skip complete swing cycles after a delayed timer while keeping the subdivision phase.
+      const missedCycles = Math.floor((now - this.nextTime) / swingCycleDuration);
+      this.nextStep += swingCycleSteps * missedCycles;
+      this.nextTime += swingCycleDuration * missedCycles;
     }
 
     while (this.nextTime < now + lookahead) {
@@ -109,12 +104,8 @@ export class Playback {
         for (const sound of this.notesAt(step)) this.playSound(context, sound, this.nextTime);
         this.scheduled.push({ step, time: this.nextTime });
       }
-      if (this.nextStep % 2 === 0) {
-        this.nextPairTime = this.nextTime + pairDuration;
-        this.nextTime += stepDuration * swungStep(1, swing);
-      } else {
-        this.nextTime = this.nextPairTime;
-      }
+      const phase = this.nextStep % swingCycleSteps;
+      this.nextTime += stepDuration * (swungStep(phase + 1, swing) - swungStep(phase, swing));
       this.nextStep += 1;
     }
   }

@@ -7,11 +7,11 @@ import { setupNoiseFloor } from './noise-floor';
 import { Playback } from './playback';
 import { setupRhythm, type RhythmHit } from './rhythm';
 import type { RhythmAudio } from './rhythm-audio';
-import { stepsPerBar, stepsPerBeat } from './rhythm-timing';
+import { beatsPerBar, stepsPerBar, stepsPerBeat } from './rhythm-timing';
 import { setupTeach } from './teach';
 import { VoiceReplay } from './voice-replay';
 
-const startingHits = [[0, 6, 8, 10], [4, 12]];
+const startingHits = [[0, 12, 16, 20], [8, 24]];
 const tapTimeout = 2_000;
 const minimumTapInterval = 180;
 const tapWindow = 5;
@@ -31,6 +31,7 @@ const tracks: Track[] = drumLanes.map((lane, index) => ({
 }));
 
 const pattern = document.querySelector<HTMLDivElement>('#pattern')!;
+pattern.style.setProperty('--steps-per-beat', String(stepsPerBeat));
 const tempoInput = document.querySelector<HTMLInputElement>('#tempo')!;
 const tapButton = document.querySelector<HTMLButtonElement>('#tap-tempo')!;
 const tapStatus = document.querySelector<HTMLOutputElement>('#tap-tempo-status')!;
@@ -194,7 +195,7 @@ function renderGrid(): void {
     title.textContent = `Bar ${bar}`;
     const beats = document.createElement('div');
     beats.className = 'beat-labels';
-    for (let beat = 1; beat <= stepsPerBar / stepsPerBeat; beat += 1) {
+    for (let beat = 1; beat <= beatsPerBar; beat += 1) {
       const number = document.createElement('span');
       number.textContent = String(beat);
       beats.append(number);

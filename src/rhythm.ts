@@ -5,7 +5,8 @@ import { Microphone, microphoneError } from './microphone';
 import { copyAudioFrame, type RhythmAudio, type RhythmClassification, type RhythmClip } from './rhythm-audio';
 import { detectRhythm, placeRecordedHit, rhythmGapFrames, type DetectedHit, type RhythmSource } from './rhythm-detection';
 import {
-  audibleTime, beatsPerBar, countInBars, countInBeats, downbeatLead, onsetAtDownbeat, outputDelay, rhythmTiming, stepsPerBar,
+  audibleTime, beatsPerBar, countInBars, countInBeats, downbeatLead, onsetAtDownbeat, outputDelay,
+  rhythmTiming, stepsPerBar, stepsPerBeat,
   type RhythmSettings, type RhythmTiming,
 } from './rhythm-timing';
 import type { VoiceTake } from './speech-features';
@@ -229,7 +230,7 @@ export function setupRhythm(options: RhythmOptions) {
 
   function clipTiming(hit: DetectedHit, start: number) {
     return {
-      step: hit.step, startSeconds: hit.startTime - start, endSeconds: hit.endTime - start,
+      step: hit.step, stepsPerBeat, startSeconds: hit.startTime - start, endSeconds: hit.endTime - start,
       onsetSeconds: hit.onsetTime - start, timingSeconds: hit.hitTime - start,
     };
   }
@@ -430,7 +431,7 @@ export function setupRhythm(options: RhythmOptions) {
     const hits = takes.map(({ step }, index) => ({ laneId: classification.predictions[index].laneId, step }));
     const count = options.apply(hits, audio.bars * stepsPerBar, audio, firstMatch);
     if (firstMatch) undoButton.hidden = false;
-    setStatus(count ? `${classification.name} · ${count} ${count === 1 ? 'hit' : 'hits'} snapped to 16ths.` : 'No hits detected at this noise floor.', 'done');
+    setStatus(count ? `${classification.name} · ${count} ${count === 1 ? 'hit' : 'hits'} snapped to 32nds.` : 'No hits detected at this noise floor.', 'done');
   }
 
   refresh();

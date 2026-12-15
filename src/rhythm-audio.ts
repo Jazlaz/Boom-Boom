@@ -3,7 +3,8 @@ import type { DatasetEntry } from './dataset';
 import type { WordPrediction } from './word-prediction';
 
 export interface RhythmClip {
-  metadata: Pick<DatasetEntry['metadata'], 'step' | 'startSeconds' | 'endSeconds' | 'onsetSeconds' | 'timingSeconds' | 'prediction' | 'model'>;
+  metadata: Pick<DatasetEntry['metadata'],
+    'step' | 'stepsPerBeat' | 'startSeconds' | 'endSeconds' | 'onsetSeconds' | 'timingSeconds' | 'prediction' | 'model'>;
   wav: Blob;
   archived?: DatasetEntry;
 }

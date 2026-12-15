@@ -1,12 +1,15 @@
 export const beatsPerBar = 4;
 export const countInBars = 2;
 export const countInBeats = countInBars * beatsPerBar;
-export const stepsPerBeat = 4;
+export const stepsPerBeat = 8;
 export const stepsPerBar = beatsPerBar * stepsPerBeat;
+export const swingCycleSteps = stepsPerBeat / 2;
 
-// Swing is the percentage of each pair of sixteenths occupied by the first step.
+// Swing delays the second sixteenth in each pair. Interpolate the 32nd notes
+// between those sixteenth-note positions.
 export function swungStep(step: number, swing: number): number {
-  return step + (step % 2) * (swing / 50 - 1);
+  const phase = step % swingCycleSteps;
+  return step + Math.min(phase, swingCycleSteps - phase) * (swing / 50 - 1);
 }
 
 export interface RhythmSettings {

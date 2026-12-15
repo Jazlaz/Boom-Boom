@@ -2,7 +2,7 @@
 
 **Turn a rhythm you say out loud into an editable drum loop.**
 
-Boom Boom is a browser-based drum sequencer. Say **boom** for kick and **pap** for snare. The app detects each hit, classifies the sound, and places it on a sixteenth-note grid. You can play the loop, edit the pattern, and download a MIDI file to use in your DAW.
+Boom Boom is a browser-based drum sequencer. Say **boom** for kick and **pap** for snare. The app detects each hit, classifies the sound, and places it on a 32nd-note grid with eight steps per beat. You can play the loop, edit the pattern, and download a MIDI file to use in your DAW.
 
 **[Try Boom Boom in your browser](https://jazlaz.github.io/Boom-Boom/)**
 

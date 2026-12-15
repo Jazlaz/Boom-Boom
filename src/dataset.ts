@@ -24,6 +24,7 @@ interface RecordDetails {
   startSeconds?: number;
   endSeconds?: number;
   step?: number;
+  stepsPerBeat?: number;
   tempo?: number;
   bars?: number;
   leadSamples?: number;

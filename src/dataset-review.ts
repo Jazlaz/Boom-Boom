@@ -4,7 +4,7 @@ import { modelOptions, starterModelOptions } from './model-options';
 import type { ValidationState } from './model-validation';
 import { isReviewClip } from './review-split';
 import type { RhythmClassification, RhythmClip } from './rhythm-audio';
-import { stepsPerBar } from './rhythm-timing';
+import { stepsPerBar, stepsPerBeat } from './rhythm-timing';
 import { describeModelScore } from './word-prediction';
 
 export function setupDatasetReview(dataset: Dataset, beforePlayback: () => void) {
@@ -75,8 +75,11 @@ export function setupDatasetReview(dataset: Dataset, beforePlayback: () => void)
     return button;
   }
 
-  function clipPosition(step?: number): string {
-    return step === undefined ? '' : ` · Bar ${Math.floor(step / stepsPerBar) + 1}, step ${step % stepsPerBar + 1}`;
+  // Archived clips from the sixteenth-note grid have no stored resolution.
+  function clipPosition({ step, stepsPerBeat: recordedSteps = 4 }: RhythmClip['metadata']): string {
+    if (step === undefined) return '';
+    const gridStep = Math.round(step * stepsPerBeat / recordedSteps);
+    return ` · Bar ${Math.floor(gridStep / stepsPerBar) + 1}, step ${gridStep % stepsPerBar + 1}`;
   }
 
   function makeRow(
@@ -92,7 +95,7 @@ export function setupDatasetReview(dataset: Dataset, beforePlayback: () => void)
       ? `Predicted ${lane.word} · ${lane.name}`
       : 'Prediction unavailable';
     const model = models.find(({ id }) => id === result.model);
-    const position = clipPosition(metadata.step);
+    const position = clipPosition(metadata);
     headline.textContent = `${tag} ${index + 1}${position} · ${predicted}${model ? ` · ${model.name}` : ''}`;
     const modelScore = describeModelScore(result.prediction);
     if (modelScore) {
@@ -207,7 +210,7 @@ export function setupDatasetReview(dataset: Dataset, beforePlayback: () => void)
         item.className = 'clip-review-row';
         const title = document.createElement('span');
         const score = describeModelScore(prediction);
-        title.textContent = `Actual ${actual.word} · Predicted ${prediction.word}${clipPosition(entry.metadata.step)}${score ? ` · ${score.text}` : ''}`;
+        title.textContent = `Actual ${actual.word} · Predicted ${prediction.word}${clipPosition(entry.metadata)}${score ? ` · ${score.text}` : ''}`;
         const play = clipButton(entry);
         item.append(title, play);
         list.append(item);
