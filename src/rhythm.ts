@@ -180,7 +180,7 @@ export function setupRhythm(options: RhythmOptions) {
         const { cue } = capture;
         if (start !== undefined) capture.timing = { ...cue, start, end: start + (cue.end - cue.start) };
       }
-      const hit = capture.timing && placeRecordedHit(detection, sampleRate, capture.timing, recording.noiseFloorScale);
+      const hit = capture.timing && placeRecordedHit(detection, sampleRate, capture.timing);
       if (hit) recording.takes.push(hit);
     }
     if (noteTime >= (capture.timing?.end ?? capture.latestStart) + releaseTime) {
@@ -236,7 +236,7 @@ export function setupRhythm(options: RhythmOptions) {
   function clipTiming(hit: DetectedHit, start: number) {
     return {
       step: hit.step, stepsPerBeat, startSeconds: hit.startTime - start, endSeconds: hit.endTime - start,
-      onsetSeconds: hit.onsetTime - start, timingSeconds: hit.hitTime - start,
+      onsetSeconds: hit.onsetTime - start,
     };
   }
 

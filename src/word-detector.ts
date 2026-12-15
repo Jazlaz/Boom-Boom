@@ -19,6 +19,25 @@ function rms(frame: Float32Array): number {
   return Math.sqrt(energy / frame.length);
 }
 
+function attackOffset(frame: Float32Array, previous: Float32Array | undefined, threshold: number): number {
+  // Inspect roughly 2 ms at a time inside the frame that triggered detection.
+  const windowSize = Math.max(1, Math.round(frame.length / 5));
+  for (let offset = 0; offset < frame.length; offset += windowSize) {
+    if (rms(frame.subarray(offset, offset + windowSize)) < threshold) continue;
+    if (offset > 0 || !previous) return offset;
+
+    // Keep an attack that crosses into the trigger frame from its quiet lead-in.
+    let start = previous.length;
+    while (start > 0) {
+      const earlier = Math.max(0, start - windowSize);
+      if (rms(previous.subarray(earlier, start)) < threshold) break;
+      start = earlier;
+    }
+    return start - previous.length;
+  }
+  return 0;
+}
+
 function joinFrames(frames: Float32Array[]): Float32Array<ArrayBuffer> {
   const samples = new Float32Array(frames.reduce((length, frame) => length + frame.length, 0));
   let offset = 0;
@@ -86,8 +105,9 @@ export class WordDetector {
         return;
       }
       this.startTime = time - this.lead.length * frameDuration;
+      const offset = attackOffset(frame, this.lead.at(-1), this.release);
       this.word = this.lead.splice(0);
-      this.onsetTime = time;
+      this.onsetTime = time + offset * frameDuration / frame.length;
       this.voiced = 0;
       this.quiet = 0;
     }
