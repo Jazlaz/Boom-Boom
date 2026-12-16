@@ -8,7 +8,7 @@ import { Playback } from './playback';
 import { setupRangeDial } from './range-dial';
 import { setupRhythm, type RhythmHit, type RhythmUpdate } from './rhythm';
 import type { RhythmAudio } from './rhythm-audio';
-import { beatsPerBar, isPreferredStep, stepsPerBar, stepsPerBeat } from './rhythm-timing';
+import { beatsPerBar, isPreferredStep, snapWindow, stepsPerBar, stepsPerBeat } from './rhythm-timing';
 import { setupTeach } from './teach';
 import { VoiceReplay } from './voice-replay';
 
@@ -79,7 +79,9 @@ const voice = new VoiceReplay(pattern, enableAudio, () => {
 }, drawPlayhead, showAudioError);
 const dataset = new Dataset();
 const noiseFloor = setupNoiseFloor(() => previewNoiseFloor?.());
-const snapStrength = setupRangeDial('snap-strength', 'boom-boom-snap-strength', (value) => `${value}%`, updateSnapStrength);
+const snapStrength = setupRangeDial(
+  'snap-strength', 'boom-boom-snap-strength', (value) => `${value}%`, updateSnapStrength, { horizontalDrag: true },
+);
 const review = setupDatasetReview(dataset, () => {
   stopDrums();
   voice.stop();
@@ -124,8 +126,18 @@ previewPapThreshold = rhythm.previewPapThreshold;
 updateSnapStrength();
 
 function updateSnapStrength(): void {
-  pattern.style.setProperty('--snap-highlight', String(snapStrength.value() / 200));
+  paintSnapWindow();
   previewSnapStrength?.();
+}
+
+function paintSnapWindow(): void {
+  const strength = snapStrength.value() / 100;
+  const stepDuration = voiceTake
+    ? (voiceTake.samples.length - voiceTake.leadSamples - voiceTake.tailSamples) /
+      (voiceTake.sampleRate * voiceTake.bars * stepsPerBar)
+    : 60 / tempo / stepsPerBeat;
+  pattern.style.setProperty('--snap-highlight', String(strength / 2));
+  pattern.style.setProperty('--snap-window', `${100 * snapWindow(stepDuration, strength) / stepDuration}%`);
 }
 
 function setAudioLock(recording: boolean, keepNoiseFloor = false): void {
@@ -147,6 +159,7 @@ function stopDrums(): void {
 
 function setVoiceTake(audio: RhythmAudio | undefined): void {
   voiceTake = audio;
+  paintSnapWindow();
   voice.show(audio, bars);
   review.showRhythm(audio?.clips ?? [], audio?.classification);
 }
@@ -287,6 +300,10 @@ function renderTrack(track: Track): HTMLDivElement {
           button.classList.add('snap-target');
           button.title = 'Preferred snap step';
           button.setAttribute('aria-description', button.title);
+        } else if (isPreferredStep(step - 1)) {
+          button.classList.add('snap-window-start');
+        } else if (step + 1 < bars * stepsPerBar && isPreferredStep(step + 1)) {
+          button.classList.add('snap-window-end');
         }
         button.addEventListener('click', () => {
           track.hits[step] = !track.hits[step];
@@ -388,6 +405,7 @@ midiButton.addEventListener('click', () => {
 function setTempo(bpm: number): void {
   tempo = Math.min(Number(tempoInput.max), Math.max(Number(tempoInput.min), Math.round(bpm)));
   tempoInput.value = String(tempo);
+  if (!voiceTake) paintSnapWindow();
 }
 
 function resetTapTempo(): void {
@@ -424,6 +442,7 @@ tempoInput.addEventListener('input', () => {
   resetTapTempo();
   if (tempoInput.validity.valid && Number.isFinite(tempoInput.valueAsNumber)) {
     tempo = tempoInput.valueAsNumber;
+    if (!voiceTake) paintSnapWindow();
   }
 });
 

@@ -1,10 +1,13 @@
 const pixelsPerStep = 4;
 
-export function setupRangeDial(id: string, storageKey: string, format: (value: number) => string, onChange: () => void) {
+export function setupRangeDial(
+  id: string, storageKey: string, format: (value: number) => string, onChange: () => void,
+  { horizontalDrag = false } = {},
+) {
   const input = document.querySelector<HTMLInputElement>(`#${id}`)!;
   const output = document.querySelector<HTMLOutputElement>(`#${id}-value`)!;
   const dial = input.nextElementSibling as HTMLElement;
-  let drag: { pointerId: number; y: number; value: number } | undefined;
+  let drag: { pointerId: number; x: number; y: number; value: number } | undefined;
 
   try {
     const saved = localStorage.getItem(storageKey);
@@ -40,12 +43,13 @@ export function setupRangeDial(id: string, storageKey: string, format: (value: n
     event.preventDefault();
     input.focus();
     input.setPointerCapture(event.pointerId);
-    drag = { pointerId: event.pointerId, y: event.clientY, value: input.valueAsNumber };
+    drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, value: input.valueAsNumber };
   });
   input.addEventListener('pointermove', (event) => {
     if (input.disabled || drag?.pointerId !== event.pointerId) return;
     const previous = input.value;
-    const steps = Math.round((drag.y - event.clientY) / pixelsPerStep);
+    const horizontal = horizontalDrag ? event.clientX - drag.x : 0;
+    const steps = Math.round((drag.y - event.clientY + horizontal) / pixelsPerStep);
     input.valueAsNumber = drag.value + steps * Number(input.step);
     if (input.value !== previous) input.dispatchEvent(new Event('input'));
   });

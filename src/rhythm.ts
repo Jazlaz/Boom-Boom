@@ -454,16 +454,20 @@ export function setupRhythm(options: RhythmOptions) {
     audio.classification = classification;
     const strength = options.snapStrength();
     const hits: RhythmHit[] = [];
+    let pulled = 0;
     for (const [index, { onsetTime }] of takes.entries()) {
       const step = stepAtOnset(onsetTime, timing, strength);
       if (step === undefined) continue;
+      if (step !== stepAtOnset(onsetTime, timing, 0)) pulled += 1;
       const clip = audio.clips?.[index];
       if (clip && clip.metadata.step !== step) clip.metadata = { ...clip.metadata, step };
       hits.push({ laneId: classification.predictions[index].laneId, step });
     }
     const count = options.apply(hits, audio.bars * stepsPerBar, audio, update);
     if (update === 'new-take') undoButton.hidden = false;
-    setStatus(count ? `${classification.name} · ${count} ${count === 1 ? 'hit' : 'hits'} snapped to 32nds.` : 'No hits detected at this noise floor.', 'done');
+    setStatus(count
+      ? `${classification.name} · ${count} ${count === 1 ? 'hit' : 'hits'} · ${pulled} pulled to steps 1 or 5.`
+      : 'No hits detected at this noise floor.', 'done');
   }
 
   refresh();

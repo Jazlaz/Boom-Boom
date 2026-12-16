@@ -55,12 +55,18 @@ export function isPreferredStep(step: number): boolean {
   return subdivision === 1 || subdivision === 5;
 }
 
+export function snapWindow(stepDuration: number, strength: number): number {
+  const normal = Math.min(stepDuration / 8, 0.008);
+  const maximum = Math.min(stepDuration / 2, 0.04);
+  return strength <= 1 ? strength * normal : normal + (strength - 1) * (maximum - normal);
+}
+
 export function stepAtOnset(onsetTime: number, timing: RhythmTiming, snapStrength = 1): number | undefined {
   if (onsetTime < timing.start || onsetTime >= timing.end) return;
   const stepDuration = timing.beat / stepsPerBeat;
   const position = (onsetTime - timing.start) / stepDuration;
   const boundary = Math.round(position);
-  const tolerance = snapStrength * Math.min(1 / 8, 0.008 / stepDuration);
+  const tolerance = snapWindow(stepDuration, snapStrength) / stepDuration;
   if (tolerance > 0 && boundary > 0 && boundary < timing.steps && Math.abs(position - boundary) <= tolerance) {
     if (isPreferredStep(boundary)) return boundary;
     if (isPreferredStep(boundary - 1)) return boundary - 1;
