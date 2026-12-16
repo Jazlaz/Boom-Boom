@@ -52,7 +52,7 @@ export function audibleTime(context: AudioContext, now: number): number {
 
 export function isPreferredStep(step: number): boolean {
   const subdivision = step % stepsPerBeat + 1;
-  return subdivision === 1 || subdivision === 4;
+  return subdivision === 1 || subdivision === 5;
 }
 
 export function stepAtOnset(onsetTime: number, timing: RhythmTiming, snapStrength = 1): number | undefined {
