@@ -107,6 +107,17 @@
               <output id="noise-floor-value" for="noise-floor" aria-hidden="true">0 dB</output>
             </div>
           </div>
+          <div class="range-control">
+            <div class="range-knob">
+              <input id="snap-strength" type="range" min="0" max="200" step="5" value="100"
+                title="Higher values let steps 1 and 4 attract hits from farther away. 0% turns the preference off." />
+              <span class="range-dial" aria-hidden="true"></span>
+            </div>
+            <div class="range-caption">
+              <label for="snap-strength">Snap strength</label>
+              <output id="snap-strength-value" for="snap-strength" aria-hidden="true">100%</output>
+            </div>
+          </div>
           <div id="rhythm-meter" class="rhythm-meter" aria-hidden="true">
             <span>1</span><span>2</span><span>3</span><span>4</span>
           </div>

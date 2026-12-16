@@ -5,6 +5,7 @@ import { drumLanes, type DrumLane, type DrumSound } from './drums';
 import { encodeDrumMidi } from './midi-export';
 import { setupNoiseFloor } from './noise-floor';
 import { Playback } from './playback';
+import { setupRangeDial } from './range-dial';
 import { setupRhythm, type RhythmHit } from './rhythm';
 import type { RhythmAudio } from './rhythm-audio';
 import { beatsPerBar, stepsPerBar, stepsPerBeat } from './rhythm-timing';
@@ -67,6 +68,7 @@ const playback = new Playback(
 let notifyRhythm: (() => void) | undefined;
 let reclassifyTake: (() => Promise<void>) | undefined;
 let previewNoiseFloor: (() => void) | undefined;
+let previewSnapStrength: (() => void) | undefined;
 let previewPapThreshold: ((threshold: number) => void) | undefined;
 const enableAudio = () => playback.enableAudio();
 const voice = new VoiceReplay(pattern, enableAudio, () => {
@@ -77,6 +79,7 @@ const voice = new VoiceReplay(pattern, enableAudio, () => {
 }, drawPlayhead, showAudioError);
 const dataset = new Dataset();
 const noiseFloor = setupNoiseFloor(() => previewNoiseFloor?.());
+const snapStrength = setupRangeDial('snap-strength', 'boom-boom-snap-strength', (value) => `${value}%`, () => previewSnapStrength?.());
 const review = setupDatasetReview(dataset, () => {
   stopDrums();
   voice.stop();
@@ -90,6 +93,7 @@ const rhythm = setupRhythm({
   enableAudio,
   settings: () => ({ tempo, bars }),
   noiseFloorScale: noiseFloor.scale,
+  snapStrength: () => snapStrength.value() / 100,
   canRecord: teach.canCaptureRhythm,
   classify: teach.matchRhythm,
   currentAudio: () => voiceTake,
@@ -115,11 +119,13 @@ const rhythm = setupRhythm({
 notifyRhythm = rhythm.refresh;
 reclassifyTake = rhythm.reclassify;
 previewNoiseFloor = rhythm.previewNoiseFloor;
+previewSnapStrength = rhythm.previewSnapStrength;
 previewPapThreshold = rhythm.previewPapThreshold;
 
 function setAudioLock(recording: boolean, keepNoiseFloor = false): void {
   isRecording = recording;
   noiseFloor.setLocked(recording && !keepNoiseFloor);
+  snapStrength.setLocked(recording);
   voice.setLocked(recording);
   review.setLocked(recording);
   transportToggle.disabled = recording;

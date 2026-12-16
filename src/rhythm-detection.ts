@@ -1,12 +1,11 @@
 import { normalizeVolume } from './audio-normalization';
-import { onsetAtDownbeat, stepAtOnset, type RhythmTiming } from './rhythm-timing';
+import { onsetAtDownbeat, type RhythmTiming } from './rhythm-timing';
 import type { VoiceTake } from './speech-features';
 import { WordDetector } from './word-detector';
 
 export const rhythmGapFrames = 3;
 
 export interface DetectedHit extends VoiceTake {
-  step: number;
   onsetTime: number;
   startTime: number;
   endTime: number;
@@ -28,10 +27,9 @@ export function placeRecordedHit(
   const onset = onsetAtDownbeat(detection.onsetTime, earliestOnset, sampleRate);
   if (onset === undefined) return;
   const onsetTime = Math.max(timing.start, onset);
-  const step = stepAtOnset(onsetTime, timing);
-  if (step === undefined) return;
+  if (onsetTime >= timing.end) return;
   normalizeVolume(detection.samples);
-  return { ...detection, onsetTime, sampleRate, step };
+  return { ...detection, onsetTime, sampleRate };
 }
 
 export function detectRhythm(source: RhythmSource, noiseFloorScale: number): DetectedHit[] {
