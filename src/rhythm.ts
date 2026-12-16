@@ -22,6 +22,8 @@ export interface RhythmHit {
   step: number;
 }
 
+export type RhythmUpdate = 'new-take' | 'classification' | 'snap';
+
 interface RhythmOptions {
   enableAudio: () => Promise<AudioContext>;
   settings: () => RhythmSettings;
@@ -30,7 +32,7 @@ interface RhythmOptions {
   canRecord: () => boolean;
   onBusyChange: (busy: boolean, keepNoiseFloor?: boolean) => void;
   classify: (takes: VoiceTake[]) => Promise<RhythmClassification>;
-  apply: (hits: RhythmHit[], steps: number, audio: RhythmAudio, firstMatch: boolean) => number;
+  apply: (hits: RhythmHit[], steps: number, audio: RhythmAudio, update: RhythmUpdate) => number;
   currentAudio: () => RhythmAudio | undefined;
   keepAudio: (audio: RhythmAudio) => void;
   undo: () => void;
@@ -366,7 +368,7 @@ export function setupRhythm(options: RhythmOptions) {
     if (active || matching || !audio || !take || !classification ||
         !classification.predictions.some(({ score }) => score?.kind === 'pap')) return;
     const predictions = classification.predictions.map((prediction) => withPapThreshold(prediction, threshold));
-    applyClassification(audio, take.displayed.takes, { ...classification, predictions }, false);
+    applyClassification(audio, take.displayed.takes, { ...classification, predictions }, 'classification');
   }
 
   function previewSnapStrength(): void {
@@ -376,7 +378,7 @@ export function setupRhythm(options: RhythmOptions) {
     const strength = options.snapStrength();
     const moved = take.displayed.takes.some(({ onsetTime }, index) =>
       stepAtOnset(onsetTime, take.source.timing, strength) !== audio.clips?.[index]?.metadata.step);
-    if (moved) applyClassification(audio, take.displayed.takes, audio.classification, false);
+    if (moved) applyClassification(audio, take.displayed.takes, audio.classification, 'snap');
   }
 
   function previewNoiseFloor(): void {
@@ -433,7 +435,7 @@ export function setupRhythm(options: RhythmOptions) {
         setStatus('No hits detected at this noise floor.', 'done');
         return;
       }
-      applyClassification(audio, takes, classification, firstMatch);
+      applyClassification(audio, takes, classification, firstMatch ? 'new-take' : 'classification');
     } catch (error) {
       if (firstMatch) options.keepAudio(audio);
       console.error('Could not match the recorded rhythm', error);
@@ -446,7 +448,7 @@ export function setupRhythm(options: RhythmOptions) {
     }
   }
 
-  function applyClassification(audio: RhythmAudio, takes: DetectedHit[], classification: RhythmClassification, firstMatch: boolean): void {
+  function applyClassification(audio: RhythmAudio, takes: DetectedHit[], classification: RhythmClassification, update: RhythmUpdate): void {
     const timing = history.get(audio)?.source.timing;
     if (!timing) return;
     audio.classification = classification;
@@ -459,8 +461,8 @@ export function setupRhythm(options: RhythmOptions) {
       if (clip && clip.metadata.step !== step) clip.metadata = { ...clip.metadata, step };
       hits.push({ laneId: classification.predictions[index].laneId, step });
     }
-    const count = options.apply(hits, audio.bars * stepsPerBar, audio, firstMatch);
-    if (firstMatch) undoButton.hidden = false;
+    const count = options.apply(hits, audio.bars * stepsPerBar, audio, update);
+    if (update === 'new-take') undoButton.hidden = false;
     setStatus(count ? `${classification.name} · ${count} ${count === 1 ? 'hit' : 'hits'} snapped to 32nds.` : 'No hits detected at this noise floor.', 'done');
   }
 

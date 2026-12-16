@@ -186,6 +186,7 @@ button:disabled { cursor: default; }
   --muted: #aab8ad;
   --text: #f2f7f1;
   --accent: #d7fa84;
+  --snap-accent: #ffd594;
   padding: clamp(1.05rem, 3vw, 2rem);
   border: 1px solid #25312a;
   border-radius: 1.43rem;
@@ -348,6 +349,7 @@ button:disabled { cursor: default; }
 .range-knob input:focus-visible + .range-dial { outline: 2px solid #e6ffa4; outline-offset: 3px; }
 .range-knob input:disabled { cursor: default; }
 .range-knob input:disabled + .range-dial { opacity: 0.55; }
+#snap-strength + .range-dial::after { background: var(--snap-accent); }
 .range-caption { display: grid; gap: 0.15rem; color: var(--muted); font-size: 0.875rem; white-space: nowrap; }
 .range-caption output { color: var(--text); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
 .pap-sensitivity { gap: 0.15rem; }
@@ -579,6 +581,18 @@ button:disabled { cursor: default; }
   border-radius: 50%;
   background: #1b251e66;
 }
+
+.step.snap-target { position: relative; }
+.step.snap-target::before {
+  position: absolute;
+  inset: 0.23rem 26% auto;
+  height: 0.18rem;
+  border-radius: 1rem;
+  background: var(--snap-accent);
+  opacity: calc(0.24 + 0.76 * var(--snap-highlight, 0.5));
+  content: '';
+}
+.step.snap-target[aria-pressed='true']::before { background: #593915; }
 
 .step.playhead { box-shadow: inset 0 0 0 2px #f7fff0; }
 .step.playhead[aria-pressed='true'] { box-shadow: inset 0 0 0 2px #233227; }

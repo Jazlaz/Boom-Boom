@@ -95,8 +95,10 @@ export function setupDatasetReview(dataset: Dataset, beforePlayback: () => void)
       ? `Predicted ${lane.word} · ${lane.name}`
       : 'Prediction unavailable';
     const model = models.find(({ id }) => id === result.model);
-    const position = clipPosition(metadata);
-    headline.textContent = `${tag} ${index + 1}${position} · ${predicted}${model ? ` · ${model.name}` : ''}`;
+    const position = document.createElement('span');
+    position.className = 'clip-position';
+    position.textContent = clipPosition(metadata);
+    headline.append(`${tag} ${index + 1}`, position, ` · ${predicted}${model ? ` · ${model.name}` : ''}`);
     const modelScore = describeModelScore(result.prediction);
     if (modelScore) {
       const scoreLabel = document.createElement('span');
@@ -239,6 +241,12 @@ export function setupDatasetReview(dataset: Dataset, beforePlayback: () => void)
     if (entries.length) rhythm.open = true;
   }
 
+  function updateRhythmPositions(entries: RhythmClip[]): void {
+    rhythm.querySelectorAll('.clip-position').forEach((position, index) => {
+      position.textContent = clipPosition(entries[index].metadata);
+    });
+  }
+
   function showLibrary(): void {
     if (!library.open) return;
     const entries = dataset.entries.filter(({ metadata }) => isReviewClip(metadata));
@@ -260,5 +268,5 @@ export function setupDatasetReview(dataset: Dataset, beforePlayback: () => void)
   library.addEventListener('toggle', showLibrary);
   dataset.subscribe(update);
   update();
-  return { setLocked, showTest, showRhythm, showValidation, stop };
+  return { setLocked, showTest, showRhythm, showValidation, stop, updateRhythmPositions };
 }

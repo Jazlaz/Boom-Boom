@@ -50,7 +50,7 @@ export function audibleTime(context: AudioContext, now: number): number {
   return context.currentTime - outputDelay(context);
 }
 
-function isPreferredStep(step: number): boolean {
+export function isPreferredStep(step: number): boolean {
   const subdivision = step % stepsPerBeat + 1;
   return subdivision === 1 || subdivision === 4;
 }

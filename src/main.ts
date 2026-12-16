@@ -6,9 +6,9 @@ import { encodeDrumMidi } from './midi-export';
 import { setupNoiseFloor } from './noise-floor';
 import { Playback } from './playback';
 import { setupRangeDial } from './range-dial';
-import { setupRhythm, type RhythmHit } from './rhythm';
+import { setupRhythm, type RhythmHit, type RhythmUpdate } from './rhythm';
 import type { RhythmAudio } from './rhythm-audio';
-import { beatsPerBar, stepsPerBar, stepsPerBeat } from './rhythm-timing';
+import { beatsPerBar, isPreferredStep, stepsPerBar, stepsPerBeat } from './rhythm-timing';
 import { setupTeach } from './teach';
 import { VoiceReplay } from './voice-replay';
 
@@ -79,7 +79,7 @@ const voice = new VoiceReplay(pattern, enableAudio, () => {
 }, drawPlayhead, showAudioError);
 const dataset = new Dataset();
 const noiseFloor = setupNoiseFloor(() => previewNoiseFloor?.());
-const snapStrength = setupRangeDial('snap-strength', 'boom-boom-snap-strength', (value) => `${value}%`, () => previewSnapStrength?.());
+const snapStrength = setupRangeDial('snap-strength', 'boom-boom-snap-strength', (value) => `${value}%`, updateSnapStrength);
 const review = setupDatasetReview(dataset, () => {
   stopDrums();
   voice.stop();
@@ -121,6 +121,12 @@ reclassifyTake = rhythm.reclassify;
 previewNoiseFloor = rhythm.previewNoiseFloor;
 previewSnapStrength = rhythm.previewSnapStrength;
 previewPapThreshold = rhythm.previewPapThreshold;
+updateSnapStrength();
+
+function updateSnapStrength(): void {
+  pattern.style.setProperty('--snap-highlight', String(snapStrength.value() / 200));
+  previewSnapStrength?.();
+}
 
 function setAudioLock(recording: boolean, keepNoiseFloor = false): void {
   isRecording = recording;
@@ -145,8 +151,8 @@ function setVoiceTake(audio: RhythmAudio | undefined): void {
   review.showRhythm(audio?.clips ?? [], audio?.classification);
 }
 
-function applyRhythm(hits: RhythmHit[], steps: number, audio: RhythmAudio, firstMatch: boolean): number {
-  if (firstMatch) {
+function applyRhythm(hits: RhythmHit[], steps: number, audio: RhythmAudio, update: RhythmUpdate): number {
+  if (update === 'new-take') {
     beforeRhythm = { hits: tracks.map(({ hits }) => hits.slice(0, steps)), previousVoice: voiceTake, appliedVoice: audio };
     rhythmEdits.set(audio, new Map());
   }
@@ -159,7 +165,8 @@ function applyRhythm(hits: RhythmHit[], steps: number, audio: RhythmAudio, first
     }
   }
   paintHits();
-  setVoiceTake(audio);
+  if (update === 'snap') review.updateRhythmPositions(audio.clips ?? []);
+  else setVoiceTake(audio);
   return taken.size;
 }
 
@@ -276,6 +283,11 @@ function renderTrack(track: Track): HTMLDivElement {
         button.disabled = isRhythmBusy;
         button.setAttribute('aria-label', `${lane.name}, bar ${bar + 1}, step ${stepInBar + 1}`);
         button.setAttribute('aria-pressed', String(track.hits[step]));
+        if (isPreferredStep(step)) {
+          button.classList.add('snap-target');
+          button.title = 'Preferred snap step';
+          button.setAttribute('aria-description', button.title);
+        }
         button.addEventListener('click', () => {
           track.hits[step] = !track.hits[step];
           if (voiceTake) rhythmEdits.get(voiceTake)?.set(`${lane.id}/${step}`, track.hits[step]);
